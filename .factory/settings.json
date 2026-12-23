@@ -33,6 +33,16 @@
         }
       },
       {
+        "id": "project/allow-gh-lite-read",
+        "decision": "allow",
+        "reason": "Read-only GitHub lookups through the workshop's sandbox-safe helper.",
+        "match": { "prefix": [".factory/skills/vuln-remediate/scripts/gh-lite.sh", ["repo", "view"]] },
+        "tests": {
+          "match": [".factory/skills/vuln-remediate/scripts/gh-lite.sh repo", ".factory/skills/vuln-remediate/scripts/gh-lite.sh view 3"],
+          "noMatch": [".factory/skills/vuln-remediate/scripts/gh-lite.sh create --head vuln-fix/x --title t --body-file b.md"]
+        }
+      },
+      {
         "id": "project/allow-tests",
         "decision": "allow",
         "reason": "Running the project's tests and server build is safe to auto-approve.",
