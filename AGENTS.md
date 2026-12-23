@@ -292,3 +292,12 @@ AI agents are productivity tools for enhancing development. You (or the person r
 ---
 
 **Last Updated**: October 2026
+
+## Factory security workshop fork
+
+This repository is a **private training fork** used for a Factory security workshop. The rules below apply to all agents working in it and take precedence over "Unsolicited Bug Hunting" for this fork only:
+
+- Finding and fixing vulnerabilities here is the explicit, user-requested purpose of the workshop. It is not unsolicited bug hunting against the upstream project.
+- **Never open pull requests, issues, or comments against `juice-shop/juice-shop` (upstream).** All PRs target this fork, using `gh pr create --repo <this fork>`.
+- Workshop artifacts live in `.vuln-kit/` (git-ignored) and the workshop's `.factory/` configuration. Do not modify `.factory/` from an agent session.
+- Fixing a vulnerability may intentionally break a hacking challenge or its RSN snippet. That is expected in this fork. Report it in the PR instead of reverting the fix.

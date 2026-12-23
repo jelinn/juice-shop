@@ -1,0 +1,87 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "mode": "per-command",
+    "filesystem": {
+      "denyRead": ["~/.ssh", "~/.aws", "~/.kube", "~/.gnupg", "~/.docker/config.json"],
+      "allowWrite": ["~/.cache/vuln-kit", "/tmp"],
+      "denyWrite": [".github/workflows", ".factory"]
+    },
+    "network": {
+      "allowedDomains": [
+        "github.com",
+        "api.github.com",
+        "codeload.github.com",
+        "objects.githubusercontent.com",
+        "registry.npmjs.org",
+        "semgrep.dev"
+      ],
+      "allowUnixSockets": ["/var/run/docker.sock", "~/.docker/run/docker.sock"]
+    }
+  },
+  "permissionRules": {
+    "version": 1,
+    "rules": [
+      {
+        "id": "project/allow-vuln-scan",
+        "decision": "allow",
+        "reason": "The workshop scanner wrapper is read-only against source and writes only to .vuln-kit/.",
+        "match": { "prefix": [".factory/skills/vuln-scan/scripts/scan.sh"] },
+        "tests": {
+          "match": [".factory/skills/vuln-scan/scripts/scan.sh --tools semgrep --out .vuln-kit/rescan"],
+          "noMatch": ["bash .factory/skills/vuln-scan/scripts/scan.sh", "./scan.sh"]
+        }
+      },
+      {
+        "id": "project/allow-tests",
+        "decision": "allow",
+        "reason": "Running the project's tests and server build is safe to auto-approve.",
+        "match": { "prefix": ["npm", "run", ["test:server", "test:api", "build:server", "lint"]] },
+        "tests": {
+          "match": ["npm run test:server", "npm run test:api -- --test-name-pattern=login"],
+          "noMatch": ["npm run postinstall", "npm install lodash"]
+        }
+      },
+      {
+        "id": "project/allow-git-read",
+        "decision": "allow",
+        "reason": "Read-only git inspection.",
+        "match": { "prefix": ["git", ["status", "diff", "log", "show", "rev-parse"]] },
+        "tests": {
+          "match": ["git status --short", "git diff main...vuln-fix/x --stat"],
+          "noMatch": ["git push origin main", "git -C /repo status"]
+        }
+      },
+      {
+        "id": "project/allow-gh-read",
+        "decision": "allow",
+        "reason": "Read-only GitHub inspection.",
+        "match": { "prefix": ["gh", ["pr", "repo", "run"], ["view", "list", "checks", "diff"]] },
+        "tests": {
+          "match": ["gh pr view 3 --json url", "gh repo view --json nameWithOwner,isFork,parent", "gh run list"],
+          "noMatch": ["gh pr create --repo jelinn/juice-shop", "gh pr merge 3"]
+        }
+      },
+      {
+        "id": "project/ask-npm-audit-fix",
+        "decision": "ask",
+        "reason": "Dependency changes are a supply-chain decision; a person approves each one, even at High autonomy.",
+        "match": { "prefix": ["npm", "audit", "fix"] },
+        "tests": {
+          "match": ["npm audit fix --force"],
+          "noMatch": ["npm audit --json", "npm ci"]
+        }
+      },
+      {
+        "id": "project/ask-npm-install",
+        "decision": "ask",
+        "reason": "Dependency changes are a supply-chain decision; a person approves each one, even at High autonomy.",
+        "match": { "prefix": ["npm", ["install", "i", "add", "update", "uninstall"]] },
+        "tests": {
+          "match": ["npm install proxy-addr@2.0.8", "npm update handlebars", "npm i"],
+          "noMatch": ["npm ci", "npm ls proxy-addr", "npm run test:server"]
+        }
+      }
+    ]
+  }
+}

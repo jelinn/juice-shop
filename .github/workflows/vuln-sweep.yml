@@ -1,0 +1,187 @@
+name: Droid vulnerability sweep
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      max_fixes:
+        description: Maximum dependency fixes to attempt
+        default: '3'
+
+permissions:
+  contents: read
+
+jobs:
+  # Holds FACTORY_API_KEY, read-only repo access. Droid may edit package.json only.
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      security-events: write
+    outputs:
+      changed: ${{ steps.patch.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Run scanners
+        run: .factory/skills/vuln-scan/scripts/scan.sh --out .vuln-kit/scan
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: .vuln-kit/scan/findings.sarif
+          category: vuln-kit
+
+      - name: Prepare the Droid sandbox
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          # Ubuntu 24.04 blocks unprivileged user namespaces, which bubblewrap needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install Droid CLI
+        run: |
+          curl -fsSL https://app.factory.ai/cli | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Triage (read-only)
+        env:
+          FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
+        run: |
+          droid exec --tag '{"workshop":"vuln-sweep"}' "Use the vuln-hunt skill on this repository.
+          The scan already exists at .vuln-kit/scan/findings.json; do not re-run it.
+          You are in read-only mode and cannot write files, so skip the save step and instead
+          print the final triage JSON (schema vuln-kit/triage@1) as the last fenced json block." \
+            > triage.md
+          python3 - <<'PY'
+          import json, re
+          text = open("triage.md").read()
+          blocks = re.findall(r"```json\s*(\{.*?\})\s*```", text, re.S)
+          if not blocks:
+              raise SystemExit("no triage JSON in droid output")
+          json.dump(json.loads(blocks[-1]), open(".vuln-kit/triage.json", "w"), indent=2)
+          PY
+          cat triage.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Propose dependency fixes (edit package.json only)
+        env:
+          FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
+          MAX_FIXES: ${{ inputs.max_fixes || '3' }}
+        run: |
+          droid exec --auto low --tag '{"workshop":"vuln-sweep"}' "Read .vuln-kit/triage.json and .vuln-kit/scan/findings.json.
+          Pick at most $MAX_FIXES findings with verdict true-positive and fixType dependency-patch or dependency-minor,
+          highest priority first. For each, set the package to its fixedVersion: edit the version range in
+          package.json for a direct dependency, or add an entry under overrides for a transitive one.
+          Never make a major version upgrade. Do not edit the lockfile, and do not run shell commands;
+          a later job installs and tests. Write dependency-report.md listing each finding ID, package,
+          old version, new version, and anything you skipped and why." \
+            || echo "::warning::droid exec exited $?; keeping its edits"
+
+      - name: Save changes
+        id: patch
+        run: |
+          git add package.json
+          git diff --cached --binary > changes.patch
+          if [ -s changes.patch ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sweep
+          path: |
+            changes.patch
+            dependency-report.md
+            triage.md
+            .vuln-kit/triage.json
+            .vuln-kit/scan/summary.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  # No credentials. Installs and tests the proposed upgrades.
+  verify:
+    needs: scan
+    if: needs.scan.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      result: ${{ steps.test.outputs.result }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: sweep
+          path: sweep
+      - name: Apply and install
+        run: |
+          git apply sweep/changes.patch
+          npm install --ignore-scripts --no-audit --no-fund
+          npm rebuild sqlite3
+          git diff --binary package.json package-lock.json > verified.patch
+      - name: Test
+        id: test
+        run: |
+          if npm run test:server; then echo "result=pass" >> "$GITHUB_OUTPUT"; else echo "result=fail" >> "$GITHUB_OUTPUT"; exit 1; fi
+      - name: Re-scan dependencies
+        run: .factory/skills/vuln-scan/scripts/scan.sh --tools trivy --out .vuln-kit/rescan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified
+          path: |
+            verified.patch
+            .vuln-kit/rescan/summary.md
+          retention-days: 14
+
+  # Holds a token that can push. Runs no repository code.
+  open-pr:
+    needs: verify
+    if: needs.verify.outputs.result == 'pass'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # PRs opened with the default token do not trigger other workflows.
+          # Set PR_TOKEN so the Droid security review runs on the sweep PR.
+          token: ${{ secrets.PR_TOKEN || github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sweep
+          path: sweep
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified
+          path: verified
+      - name: Commit and open PR
+        env:
+          GH_TOKEN: ${{ secrets.PR_TOKEN || github.token }}
+        run: |
+          branch="vuln-sweep/${GITHUB_RUN_ID}"
+          git apply verified/verified.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add package.json package-lock.json
+          git commit -s -m "fix(deps): patch vulnerable dependencies from weekly sweep"
+          git push origin "$branch"
+          {
+            echo "## Weekly vulnerability sweep"
+            echo
+            cat sweep/dependency-report.md 2>/dev/null || echo "(no report)"
+            echo
+            echo "### Re-scan after upgrade"
+            cat verified/.vuln-kit/rescan/summary.md 2>/dev/null | head -40
+            echo
+            echo "Server tests passed in a job with no credentials. A person must review and merge."
+          } > body.md
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "${{ github.event.repository.default_branch }}" \
+            --head "$branch" --title "fix(deps): weekly vulnerability sweep" --body-file body.md
