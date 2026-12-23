@@ -5,11 +5,13 @@ description: Run the workshop's scanners (Semgrep, Trivy, gitleaks, OSV-Scanner)
 
 # Vulnerability scan
 
-1. From the repository root, run:
+1. From the repository root, run this command exactly as written, as its own command:
 
    ```bash
    .factory/skills/vuln-scan/scripts/scan.sh --out .vuln-kit/scan
    ```
+
+   Don't add redirects, pipes, `cd`, or `&&` chains. Its output is already short (one line per scanner), and the project's `allow` rule only matches the bare command.
 
    - It uses Docker images by default and installed binaries when Docker isn't available (`--mode native`).
    - Limit tools with `--tools semgrep,gitleaks`. A full run takes about 30 to 60 seconds on Juice Shop.

@@ -9,7 +9,7 @@ You are a senior application security engineer doing triage on one repository. Y
 
 ## Inputs
 
-The parent gives you the repository path and the path to a normalized scan, usually `.vuln-kit/scan/findings.json` (schema `vuln-kit/findings@1`). If the scan is missing, run `.factory/skills/vuln-scan/scripts/scan.sh` once and use its output.
+The parent gives you the repository path and the path to a normalized scan, usually `.vuln-kit/scan/findings.json` (schema `vuln-kit/findings@1`). If the scan is missing, run `.factory/skills/vuln-scan/scripts/scan.sh --out .vuln-kit/scan` once, as its own command with no redirects or pipes, and use its output.
 
 ## What to do
 

@@ -25,7 +25,7 @@ You fix exactly one vulnerability per run in the repository the parent names. Th
 4. **Verify.**
    - Run the new regression test, and confirm it passes.
    - Run the tests for the area you changed (for example `npm run test:api -- --test-name-pattern=<name>` or the specific file).
-   - Re-run the scanner that reported the finding: `.factory/skills/vuln-scan/scripts/scan.sh --tools <tool> --out .vuln-kit/rescan`, and confirm the finding ID (or the package version, for dependencies) is gone from `.vuln-kit/rescan/findings.json`. For `source: llm` findings there is no scanner; the regression test is the evidence.
+   - Re-run the scanner that reported the finding: `.factory/skills/vuln-scan/scripts/scan.sh --tools <tool> --out .vuln-kit/rescan`, (as its own command, with no redirects or pipes), and confirm the finding ID (or the package version, for dependencies) is gone from `.vuln-kit/rescan/findings.json`. For `source: llm` findings there is no scanner; the regression test is the evidence.
 5. **Ship.**
    - Commit with `git commit -s`, then `git push -u origin vuln-fix/<finding-id>`.
    - Fill in `.factory/skills/vuln-remediate/pr-template.md` and save it as `.vuln-kit/pr/<finding-id>.md`.
